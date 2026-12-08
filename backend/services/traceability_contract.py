@@ -13,7 +13,7 @@ from models.traceability import SubmissionManifest
 
 
 SUBMISSION_PREFIX = "S"
-CONTRACT_PATH = Path(__file__).resolve().parents[2] / "config" / "ifarlab_contract_v1.json"
+CONTRACT_PATH = Path(__file__).resolve().parents[2] / "config" / "robot_capabilities.json"
 
 
 def _jsonable(value: Any) -> Any:
@@ -96,6 +96,6 @@ def validate_manifest_mapping(
 def format_submission_id(day: str, sequence: int) -> str:
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
         raise ValueError("submission day must use YYYY-MM-DD")
-    if sequence < 1 or sequence > 9999:
-        raise ValueError("daily submission sequence must be between 1 and 9999")
+    if sequence < 1 or sequence > 9000:
+        raise ValueError("daily ASRLab submission sequence must be between 0001 and 9000")
     return f"{SUBMISSION_PREFIX}-{day}-{sequence:04d}"

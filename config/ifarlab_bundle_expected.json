@@ -1,10 +1,11 @@
 {
-  "package_name": "ifarlab-stlc-contracts-1.2.0.tar",
-  "package_version": "1.2.0",
-  "sha256": "8fbcb81e2d6f10ba272eba8205b6e5dc457b3c0783b2b34510e0a27bbf534322",
+  "package_name": "ifarlab-stlc-contracts-1.2.3.tar",
+  "package_version": "1.2.3",
+  "sha256": "4f8678d74764d7b325308b078bbcb1b2aae62ede6014c284f35f1eae94e26539",
   "verdict_engine_version": "2.6.0",
   "rule_set_version": "1.0",
   "expected_vector_count": 53,
   "expected_schema_count": 20,
-  "source": "IFARLAB_24112026_Rapor"
+  "robot_contract_sha256": "9c0267b79f6ba630778f15b0b98ddbf0396cbfa15e5d91fa7236c059dd905da0",
+  "source": "IFARLAB contract package 1.2.3"
 }

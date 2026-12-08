@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import services.ifarlab_readiness_service as readiness
 
 
-def test_readiness_separates_local_failures_from_external_blockers(monkeypatch, tmp_path):
+def test_readiness_fails_closed_when_local_contract_is_missing(monkeypatch, tmp_path):
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     monkeypatch.setattr(readiness, "get_settings", lambda: SimpleNamespace(
@@ -15,11 +15,11 @@ def test_readiness_separates_local_failures_from_external_blockers(monkeypatch, 
         ifarlab_inbox_dir=inbox, ssh_execution_host=None, ssh_execution_identity_file=None,
     ))
     report = readiness.readiness_report()
-    assert report["asrlab_ready"] is True
+    assert report["asrlab_ready"] is False
     assert report["ready"] is False
-    assert {item["id"] for item in report["external_blockers"]} >= {
-        "canonical_contract_bundle", "robot_capability_approval", "ssh_peer_configuration",
-    }
+    assert {item["id"] for item in report["local_failures"]} >= {"canonical_contract_bundle"}
+    blockers = {item["id"] for item in report["external_blockers"]}
+    assert {"ifarlab_stlc_account", "decision:llm_provider_model"} <= blockers
 
 
 def test_contract_bundle_verifies_pinned_hash_and_internal_sums(monkeypatch, tmp_path):

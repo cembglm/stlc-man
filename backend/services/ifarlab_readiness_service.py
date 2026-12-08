@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import tarfile
 from pathlib import Path, PurePosixPath
@@ -18,6 +19,9 @@ LLM_POLICY_PATH = ROOT / "config" / "llm_sut_allowlist.json"
 CAPABILITY_PATH = ROOT / "config" / "robot_capabilities.json"
 DECISIONS_PATH = ROOT / "config" / "ifarlab_decisions.json"
 VECTOR_RESULT_PATH = ROOT / "config" / "ifarlab_contracts" / "validation_result.json"
+SUT_IMPORTS_PATH = ROOT / "config" / "ifarlab_sut_imports.json"
+SSH_SETUP_PATH = ROOT / "config" / "asrlab_inbox_setup.json"
+REFERENCE_RESULT_PATH = ROOT / "submission_packages" / "reference_team" / "acceptance_result.json"
 MAX_BUNDLE_BYTES = 100 * 1024 * 1024
 
 
@@ -98,11 +102,14 @@ def readiness_report() -> Dict[str, Any]:
         "HTTP result ingestion is disabled." if not settings.allow_http_result_ingest else "Disable ALLOW_HTTP_RESULT_INGEST.")
 
     policy = json.loads(LLM_POLICY_PATH.read_text(encoding="utf-8"))
-    invalid_active = [entry.get("approval_id") for entry in policy.get("approvals", []) if entry.get("active") and (
+    active_approvals = [entry for entry in policy.get("approvals", []) if entry.get("active")]
+    invalid_active = [entry.get("approval_id") for entry in active_approvals if (
         entry.get("status") != "approved" or not entry.get("approved_by") or not entry.get("approved_at")
     )]
-    add("llm_fail_closed", "pass" if not invalid_active else "fail",
-        "No incomplete LLM approval is active." if not invalid_active else "Incomplete active approvals: " + ", ".join(invalid_active))
+    exact_local_model = len(active_approvals) == 1 and active_approvals[0].get("provider") == "lm_studio" and active_approvals[0].get("model") != "*"
+    add("llm_fail_closed", "pass" if not invalid_active and exact_local_model else "fail",
+        f"Exactly one local model is active: {active_approvals[0].get('model')} {active_approvals[0].get('model_version')}."
+        if not invalid_active and exact_local_model else "Exactly one complete, non-wildcard LM Studio approval is required.")
 
     decisions = json.loads(DECISIONS_PATH.read_text(encoding="utf-8"))
     for decision in decisions.get("decisions", []):
@@ -112,14 +119,14 @@ def readiness_report() -> Dict[str, Any]:
 
     capability_raw = CAPABILITY_PATH.read_bytes()
     capability = json.loads(capability_raw.decode("utf-8-sig"))
-    expected_capability_sha = "580d1637d385c8602fd3ff1f4f12e913030b156eb0f0c146cdaf311db98001d9"
+    expected_capability_sha = "9c0267b79f6ba630778f15b0b98ddbf0396cbfa15e5d91fa7236c059dd905da0"
     actual_capability_sha = _sha256(capability_raw)
-    add("robot_capability_bytes", "pass" if actual_capability_sha == expected_capability_sha else "blocked",
-        f"actual={actual_capability_sha}; expected={expected_capability_sha}", "IFARLAB+ASRLab")
+    add("robot_capability_bytes", "pass" if actual_capability_sha == expected_capability_sha else "fail",
+        f"actual={actual_capability_sha}; expected={expected_capability_sha}")
     approval = capability.get("meta", {}).get("approval", {})
     approved = approval.get("approved") is True and approval.get("approved_by") and approval.get("approved_at")
-    add("robot_capability_approval", "pass" if approved else "blocked",
-        "Capability contract is approved." if approved else "Human engineering approval and Q1-Q5 closure are required.", "IFARLAB+ASRLab")
+    add("robot_capability_approval", "pass" if approved else "fail",
+        "Capability contract is approved; Q1-Q5 intentionally remain open." if approved else "Approved capability bytes are required.")
 
     try:
         bundle = validate_contract_bundle(settings.ifarlab_contract_bundle_path)
@@ -134,14 +141,43 @@ def readiness_report() -> Dict[str, Any]:
             "Canonical vectors passed." if compatible else "Run and record the canonical 53-vector compatibility suite.",
             "IFARLAB+ASRLab")
     except ContractBundleError as exc:
-        add("canonical_contract_bundle", "blocked", str(exc), "IFARLAB")
-        add("canonical_vector_compatibility", "blocked", "Canonical bundle is required before vectors can run.", "IFARLAB+ASRLab")
+        add("canonical_contract_bundle", "fail", str(exc))
+        add("canonical_vector_compatibility", "fail", "Canonical bundle is required before vectors can run.")
 
     inbox = settings.ifarlab_inbox_dir.resolve()
     add("ssh_inbox_directory", "pass" if inbox.is_dir() else "fail", str(inbox))
-    ssh_ready = bool(settings.ssh_execution_host and settings.ssh_execution_identity_file)
-    add("ssh_peer_configuration", "pass" if ssh_ready else "blocked",
-        "SSH peer and identity configured." if ssh_ready else "IFARLAB host/inbox and an authorized SSH identity are not configured.", "IFARLAB+ASRLab")
+
+    sut_ok = False
+    try:
+        imports = json.loads(SUT_IMPORTS_PATH.read_text(encoding="utf-8"))
+        sut_ok = len(imports.get("releases", [])) == 2 and all(
+            (ROOT / item["package_path"]).is_file()
+            and _sha256((ROOT / item["package_path"]).read_bytes()) == item["package_sha256"]
+            and item.get("internal_sha256s_verified") is True
+            for item in imports["releases"]
+        )
+    except (OSError, KeyError, json.JSONDecodeError):
+        pass
+    add("sut_1_0_0_and_1_1_0", "pass" if sut_ok else "fail", "Both pinned SUT packages are imported and verified." if sut_ok else "Import and verify both SUT packages.")
+
+    reference = json.loads(REFERENCE_RESULT_PATH.read_text(encoding="utf-8")) if REFERENCE_RESULT_PATH.is_file() else {}
+    reference_ok = reference.get("status") == "accepted_locally_not_sent" and reference.get("transmitted") is False
+    add("reference_team", "pass" if reference_ok else "fail", "QCR-001/QCR-002 reference team passed local admission and was not sent." if reference_ok else "Generate and locally validate the reference team.")
+
+    ssh_setup = json.loads(SSH_SETUP_PATH.read_text(encoding="utf-8")) if SSH_SETUP_PATH.is_file() else {}
+    inbound_ok = all(ssh_setup.get(key) is True for key in ("openssh_server_running", "restricted_account", "authorized_key_restricted", "outside_inbox_write_denied", "http_result_ingest_disabled"))
+    restricted_host = os.getenv("IFARLAB_RESTRICTED_SSH_HOST", "").strip().rstrip(".").casefold()
+    configured_host = (settings.ssh_execution_host or "").rsplit("@", 1)[-1].rstrip(".").casefold()
+    outbound_ok = bool(
+        restricted_host and configured_host == restricted_host
+        and settings.ssh_execution_identity_file
+        and settings.ssh_execution_identity_file.is_file()
+        and ssh_setup.get("ifarlab_host_key_pinned") is True
+    )
+    add("asrlab_ssh_inbox", "pass" if inbound_ok else "fail", "Restricted SSH inbox is running and negative write test passed." if inbound_ok else "Complete PC1 OpenSSH restricted inbox setup.")
+    add("ifarlab_ssh_client_configuration", "pass" if outbound_ok else "fail", "Dedicated identity and pinned IFARLAB host key are configured." if outbound_ok else "Configure dedicated key and pinned IFARLAB host key.")
+    peer_open = ssh_setup.get("ifarlab_stlc_account_open") is True
+    add("ifarlab_stlc_account", "pass" if peer_open else "blocked", "IFARLAB stlc account is open." if peer_open else "Waiting only for IFARLAB to open the stlc account for the ASRLab public key.", "IFARLAB")
 
     local_failures = [item for item in checks if item["owner"] == "ASRLab" and item["status"] != "pass"]
     external_blockers = [item for item in checks if item["owner"] != "ASRLab" and item["status"] != "pass"]
