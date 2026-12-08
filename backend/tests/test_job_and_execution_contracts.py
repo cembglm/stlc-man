@@ -271,7 +271,6 @@ def test_ssh_docker_adapter_uploads_and_runs_verified_ros2_command(tmp_path):
     result = asyncio.run(client.submit(ExecutionRequest(
         test_code="print('robot test')",
         language="python",
-        test_case_id="TC-ROS2-1",
         configuration={"timeout_seconds": 30},
     )))
 
@@ -291,6 +290,17 @@ def test_ssh_docker_adapter_uploads_and_runs_verified_ros2_command(tmp_path):
     assert calls[2][1] is None
     assert result.artifacts[0]["sha256"]
     assert result.artifacts[0]["capability_sha256"]
+
+
+def test_legacy_ssh_adapter_cannot_target_restricted_ifarlab_endpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("IFARLAB_RESTRICTED_SSH_HOST", "restricted.example.invalid")
+    with pytest.raises(ValueError, match="does not permit SCP/SFTP"):
+        SshDockerExecutionClient(
+            host="fixture@restricted.example.invalid",
+            capability_contract=_approved_capability_contract(),
+            identity_file=tmp_path / "id_ed25519_ifarlab",
+            password="",
+        )
 
 
 def test_ssh_docker_adapter_reports_remote_container_failure():

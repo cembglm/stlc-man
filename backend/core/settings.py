@@ -185,7 +185,7 @@ class Settings:
             )),
             ifarlab_contract_bundle_path=Path(os.getenv(
                 "IFARLAB_CONTRACT_BUNDLE_PATH",
-                str(Path(__file__).resolve().parents[2] / "config" / "ifarlab_contracts" / "ifarlab-stlc-contracts-1.2.0.tar"),
+                str(Path(__file__).resolve().parents[2] / "config" / "ifarlab_contracts" / "ifarlab-stlc-contracts-1.2.3.tar"),
             )),
             allow_http_result_ingest=_as_bool("ALLOW_HTTP_RESULT_INGEST", False),
         )

@@ -198,7 +198,10 @@ secrets.json
 !/ifarlab_inbox/.gitkeep
 /config/ifarlab_contracts/*
 !/config/ifarlab_contracts/.gitkeep
-!/config/ifarlab_contracts/validation_result.json
+/config/ifarlab_ssh/
+/config/asrlab_inbox_setup.json
+/config/ifarlab_sut_imports.json
+/submission_packages/reference_team/
 
 # External HIL/executor checkout; deployed and versioned independently.
 /ESOGU-HILTest-DualRobot-2/

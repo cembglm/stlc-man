@@ -5,6 +5,7 @@ import asyncio
 from datetime import datetime, timezone
 import hashlib
 import logging
+import os
 from pathlib import Path
 import re
 import shlex
@@ -204,6 +205,13 @@ class SshDockerExecutionClient(ExecutionAdapter):
     def _validate_configuration(self) -> None:
         if self.host and not self._HOST_PATTERN.fullmatch(self.host):
             raise ValueError("SSH_EXECUTION_HOST contains unsupported characters")
+        restricted_host = os.getenv("IFARLAB_RESTRICTED_SSH_HOST", "").strip().rstrip(".").casefold()
+        target_host = self.host.rsplit("@", 1)[-1].rstrip(".").casefold() if self.host else ""
+        if restricted_host and target_host == restricted_host:
+            raise ValueError(
+                "The IFARLAB restricted endpoint does not permit SCP/SFTP or a shell; "
+                "use scripts/ifarlab_transport.py with a prepared code/manifest pair"
+            )
         if (
             not self._REMOTE_DIR_PATTERN.fullmatch(self.remote_dir)
             or ".." in self.remote_dir.split("/")

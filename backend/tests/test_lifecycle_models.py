@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import hashlib
 
 import pytest
 from pydantic import ValidationError
@@ -40,15 +41,23 @@ def test_promotion_requires_human_approval():
 
 
 def test_mutant_contracts_require_deterministic_selection_and_kill_evidence():
+    diff_text = "- old\n+ new"
     request = MutantRequest(
-        mutant_id="M-2026-0001", base_version="1.2.0", mutation_type="joint_limit",
-        diff_text="- old\n+ new", diff_sha256="a" * 64,
+        mutant_id="M-2026-0001",
+        base_version={"sut_id": "IFARLAB-QC", "version": "1.1.0", "source_sha256": "a" * 64},
+        mutation_type="joint_limit",
+        diff={"format": "unified", "text": diff_text, "sha256": hashlib.sha256(diff_text.encode()).hexdigest()},
         test_case_ids=["REF_001"], selection={"method": "risk", "seed": 7},
     )
     assert request.selection["seed"] == 7
     with pytest.raises(ValidationError, match="killed_by"):
-        MutantResult(mutant_id="M-2026-0001", outcome="killed")
+        MutantResult(
+            mutant_id="M-2026-0001", sut={"sut_id": "IFARLAB-QC", "version": "1.1.0-mut.0001", "source_sha256": "b" * 64},
+            base_version="1.1.0", outcome="killed", run_ids=[], runs=[],
+        )
     assert MutantResult(
-        mutant_id="M-2026-0001", outcome="killed", killed_by=["REF_001"],
+        mutant_id="M-2026-0001", sut={"sut_id": "IFARLAB-QC", "version": "1.1.0-mut.0001", "source_sha256": "b" * 64},
+        base_version="1.1.0", outcome="killed", killed_by=["R-20261125-0001"],
         run_ids=["R-20261125-0001"],
+        runs=[{"run_id": "R-20261125-0001", "test_case_id": "REF_001", "verdict": "FAIL", "fail_cause": "sut"}],
     ).outcome == "killed"

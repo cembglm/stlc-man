@@ -145,7 +145,7 @@ class ManifestTest(BaseModel):
 class ManifestSUT(BaseModel):
     sut_id: str = Field(..., min_length=1)
     version: str = Field(..., min_length=1)
-    commit: str = Field(..., min_length=1)
+    commit: Optional[str] = None
     source_sha256: str = Field(..., pattern=r"^[a-f0-9]{64}$")
 
 
@@ -159,9 +159,22 @@ class SubmissionManifest(BaseModel):
     generation: GenerationProvenance
     code_quality: CodeQuality
     tests: List[ManifestTest]
-    sut: Optional[ManifestSUT] = None
+    sut: ManifestSUT
     project_id: Optional[str] = None
     session_id: Optional[str] = None
+
+    @model_validator(mode="after")
+    def enforce_ifarlab_admission_contract(self):
+        sequence = int(self.submission_id.rsplit("-", 1)[1])
+        if sequence < 1 or sequence > 9000:
+            raise ValueError("ASRLab submission sequence must be in 0001-9000")
+        allowed_prefixes = {"REF", "MOTION"}
+        invalid = [item.test_case_id for item in self.tests if item.test_case_id.split("_", 1)[0] not in allowed_prefixes]
+        if invalid:
+            raise ValueError("IFARLAB accepts only REF and MOTION test case prefixes: " + ", ".join(invalid))
+        if not self.generation.provider or not self.generation.model or not self.generation.model_version:
+            raise ValueError("generation.provider, model and model_version are required")
+        return self
 
 
 class ExecutionEnvironment(BaseModel):

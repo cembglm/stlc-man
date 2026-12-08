@@ -4,7 +4,7 @@ import pytest
 
 from models.traceability import (
     CodeQuality, ExecutionEnvironment, GenerationProvenance, ManifestTest, RequirementSet,
-    SubmissionManifest,
+    SubmissionManifest, ManifestSUT,
 )
 from services.traceability_contract import (
     canonical_json_bytes, contract_sha256, python_test_functions,
@@ -12,7 +12,7 @@ from services.traceability_contract import (
 )
 
 
-CODE = "def test_tc_001_motion():\n    assert True\n"
+CODE = "def test_ref_001_motion():\n    assert True\n"
 
 
 def manifest(**changes):
@@ -20,11 +20,12 @@ def manifest(**changes):
     values = dict(
         submission_id=format_submission_id("2026-11-18", 1),
         code_sha256=code_hash,
-        requirements_set_version="2026-11-18",
+        requirements_set_version="QCR-2026-11-24",
         contract_sha256=contract_sha256(),
-        generation=GenerationProvenance(provider=None, model=None, generated_at=datetime.now(timezone.utc)),
+        generation=GenerationProvenance(provider="lm_studio", model="qwen2.5-7b-instruct-1m", model_version="Q4_K_M", generated_at=datetime.now(timezone.utc)),
         code_quality=CodeQuality(),
-        tests=[ManifestTest(function="test_tc_001_motion", test_case_id="TC_001", requirements=["FR-001"])],
+        tests=[ManifestTest(function="test_ref_001_motion", test_case_id="REF_001", requirements=["QCR-001"])],
+        sut=ManifestSUT(sut_id="IFARLAB-QC", version="1.0.0", source_sha256="a" * 64),
     )
     values.update(changes)
     return SubmissionManifest(**values)
@@ -59,35 +60,36 @@ def test_code_hash_uses_exact_utf8_bytes():
 
 
 def test_ast_function_mapping_accepts_exact_manifest():
-    validate_manifest_mapping(CODE, manifest(), ["FR-001"], ["TC_001"])
-    assert python_test_functions(CODE) == ["test_tc_001_motion"]
+    validate_manifest_mapping(CODE, manifest(), ["QCR-001"], ["REF_001"])
+    assert python_test_functions(CODE) == ["test_ref_001_motion"]
 
 
 def test_ast_function_mapping_rejects_missing_function():
     with pytest.raises(ValueError, match="do not match"):
-        validate_manifest_mapping(CODE, manifest(tests=[]), ["FR-001"], ["TC_001"])
+        validate_manifest_mapping(CODE, manifest(tests=[]), ["QCR-001"], ["REF_001"])
 
 
 def test_unknown_requirement_reference_is_rejected():
     with pytest.raises(ValueError, match="unknown requirement"):
-        validate_manifest_mapping(CODE, manifest(), ["FR-002"], ["TC_001"])
+        validate_manifest_mapping(CODE, manifest(), ["QCR-002"], ["REF_001"])
 
 
 def test_unknown_test_case_reference_is_rejected():
     with pytest.raises(ValueError, match="unknown test case"):
-        validate_manifest_mapping(CODE, manifest(), ["FR-001"], ["TC_002"])
+        validate_manifest_mapping(CODE, manifest(), ["QCR-001"], ["REF_002"])
 
 
-def test_missing_llm_metadata_is_not_fabricated():
+def test_required_llm_metadata_is_preserved():
     value = manifest()
-    assert value.generation.provider is None
-    assert value.generation.model is None
+    assert value.generation.provider == "lm_studio"
+    assert value.generation.model == "qwen2.5-7b-instruct-1m"
+    assert value.generation.model_version == "Q4_K_M"
     assert value.code_quality.verdict == "not_recorded"
 
 
 def test_incorrect_contract_hash_is_rejected():
     with pytest.raises(ValueError, match="contract_sha256"):
-        validate_manifest_mapping(CODE, manifest(contract_sha256="0" * 64), ["FR-001"], ["TC_001"])
+        validate_manifest_mapping(CODE, manifest(contract_sha256="0" * 64), ["QCR-001"], ["REF_001"])
 
 
 def test_unclassified_requirement_is_explicit_not_inferred():

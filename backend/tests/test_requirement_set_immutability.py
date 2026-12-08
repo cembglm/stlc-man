@@ -23,7 +23,7 @@ class DB:
 def req(text):
     return RequirementSet(
         requirements_set_version="QCR-2026-11-19",
-        requirements=[{"id": "QCR-001", "version": "1.0", "type": "functional", "text": text}],
+        requirements=[{"id": "QCR-001", "version": "1.0", "type": "functional", "priority": "mandatory", "text": text}],
     )
 
 

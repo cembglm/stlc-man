@@ -13,7 +13,7 @@ SHA256 = r"^[a-f0-9]{64}$"
 class SUTReference(BaseModel):
     sut_id: str = Field(..., min_length=1)
     version: str = Field(..., pattern=r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$")
-    commit: str = Field(..., min_length=1)
+    commit: Optional[str] = None
     source_sha256: str = Field(..., pattern=SHA256)
 
 
@@ -130,15 +130,32 @@ class ReviewDecision(BaseModel):
     supersedes_verdict_id: str = Field(..., min_length=1)
 
 
+class MutantBaseVersion(BaseModel):
+    sut_id: str = Field(..., pattern=r"^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$")
+    version: str = Field(..., pattern=r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$")
+    source_sha256: str = Field(..., pattern=SHA256)
+    model_config = {"extra": "forbid"}
+
+
+class MutantDiff(BaseModel):
+    format: Literal["unified"] = "unified"
+    text: str = Field(..., min_length=1)
+    sha256: str = Field(..., pattern=SHA256)
+    model_config = {"extra": "forbid"}
+
+
 class MutantRequest(BaseModel):
     schema_version: Literal["1.0"] = "1.0"
     mutant_id: str = Field(..., pattern=r"^M-[0-9]{4}-[0-9]{4}$")
-    base_version: str = Field(..., min_length=1)
-    mutation_type: str = Field(..., min_length=1)
-    diff_text: str = Field(..., min_length=1)
-    diff_sha256: str = Field(..., pattern=SHA256)
+    base_version: MutantBaseVersion
+    mutation_type: str = Field(..., pattern=r"^[a-z][a-z0-9_]*$")
+    description: Optional[str] = None
+    diff: MutantDiff
     test_case_ids: List[str] = Field(..., min_length=1)
     selection: Dict[str, Any]
+    requested_at: Optional[str] = Field(None, min_length=10)
+    requested_by: Optional[str] = None
+    model_config = {"extra": "forbid"}
 
     @model_validator(mode="after")
     def validate_test_case_ids(self):
@@ -148,29 +165,53 @@ class MutantRequest(BaseModel):
             raise ValueError("invalid test case identifiers: " + ", ".join(invalid))
         if not self.selection.get("method") or "seed" not in self.selection:
             raise ValueError("selection requires method and seed")
+        if len(set(self.test_case_ids)) != len(self.test_case_ids):
+            raise ValueError("test_case_ids must be unique")
+        if __import__("hashlib").sha256(self.diff.text.encode("utf-8")).hexdigest() != self.diff.sha256:
+            raise ValueError("diff.sha256 does not match diff.text")
         return self
+
+
+class MutantRun(BaseModel):
+    run_id: str = Field(..., pattern=r"^R-[0-9]{8}-[0-9]{4}$")
+    test_case_id: str = Field(..., pattern=r"^[A-Z][A-Z0-9]*_[0-9]{3}$")
+    verdict: Optional[Literal["PASS", "FAIL", "INCONCLUSIVE"]] = None
+    fail_cause: Optional[Literal["sut", "test_artifact", "infrastructure"]] = None
+    reason: Optional[str] = None
+    model_config = {"extra": "forbid"}
+
+
+class MutantNotRun(BaseModel):
+    test_case_id: str = Field(..., pattern=r"^[A-Z][A-Z0-9]*_[0-9]{3}$")
+    reason: str
+    model_config = {"extra": "forbid"}
 
 
 class MutantResult(BaseModel):
     schema_version: Literal["1.0"] = "1.0"
     mutant_id: str = Field(..., pattern=r"^M-[0-9]{4}-[0-9]{4}$")
+    sut: MutantBaseVersion
+    base_version: str = Field(..., pattern=r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$")
+    request_sha256: Optional[str] = Field(None, pattern=SHA256)
     outcome: Literal["killed", "survived", "inconclusive"]
     killed_by: List[str] = Field(default_factory=list)
     run_ids: List[str] = Field(default_factory=list)
-    runs: List[Dict[str, Any]] = Field(default_factory=list)
+    runs: List[MutantRun] = Field(default_factory=list)
+    not_run: List[MutantNotRun] = Field(default_factory=list)
+    decided_at: Optional[str] = Field(None, min_length=10)
+    engine_version: Optional[str] = None
+    model_config = {"extra": "forbid"}
 
     @model_validator(mode="after")
     def validate_outcome_evidence(self):
         if self.outcome == "killed" and not self.killed_by:
             raise ValueError("killed mutant results require killed_by")
+        if any(run_id not in self.run_ids for run_id in self.killed_by):
+            raise ValueError("killed_by must be a subset of run_ids")
         return self
 
 
 TEST_CASE_PREFIXES = {
-    "INSP": "visual/quality inspection",
     "MOTION": "motion and reachability",
-    "SAFETY": "safety constraints",
-    "PERF": "performance and timing",
-    "INTEG": "integration behavior",
     "REF": "reference and golden-run behavior",
 }
